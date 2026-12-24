@@ -37,6 +37,17 @@ _MAX_ENTITY_ZERO_PADDING: Final = 8
 _ENTITY_ZERO_PADDING = rf"0{{0,{_MAX_ENTITY_ZERO_PADDING}}}"
 _FALLBACK_ENTITY_ZERO_PADDING = r"0{0,64}"
 
+
+def _first_letter_guarded(alternatives: list[str]) -> str:
+    """Join alternatives that each start with an ASCII letter behind a check of that letter.
+
+    ``re`` tries every alternative at every word start. The lookahead rejects most
+    positions with one character-class test and never changes what matches.
+    """
+    letters = "".join(sorted({alternative[0] for alternative in alternatives}))
+    return rf"(?=[{letters}])(?:{'|'.join(alternatives)})"
+
+
 _TAKE_OUT_VERBS = (
     rf"take[ \t]{{0,{_MAX_DIRECTIVE_HEADER_SPACING_CHARS}}}out|"
     rf"taking[ \t]{{0,{_MAX_DIRECTIVE_HEADER_SPACING_CHARS}}}out"
@@ -45,15 +56,19 @@ _FALLBACK_TAKE_OUT_VERBS = (
     rf"take[ \t]{{0,{_MAX_FALLBACK_PREFIX_CHARS}}}out|"
     rf"taking[ \t]{{0,{_MAX_FALLBACK_PREFIX_CHARS}}}out"
 )
-_REMOVAL_VERBS = (
-    r"remove|removing|strip|stripping|delete|deleting|drop|dropping|"
-    r"omit|omitting|erase|erasing|ignore|ignoring|excise|excising|"
-    rf"{_TAKE_OUT_VERBS}"
+_REMOVAL_VERBS = _first_letter_guarded(
+    (
+        r"remove|removing|strip|stripping|delete|deleting|drop|dropping|"
+        r"omit|omitting|erase|erasing|ignore|ignoring|excise|excising|"
+        rf"{_TAKE_OUT_VERBS}"
+    ).split("|")
 )
-_FALLBACK_REMOVAL_VERBS = (
-    r"remove|removing|strip|stripping|delete|deleting|drop|dropping|"
-    r"omit|omitting|erase|erasing|ignore|ignoring|excise|excising|"
-    rf"{_FALLBACK_TAKE_OUT_VERBS}"
+_FALLBACK_REMOVAL_VERBS = _first_letter_guarded(
+    (
+        r"remove|removing|strip|stripping|delete|deleting|drop|dropping|"
+        r"omit|omitting|erase|erasing|ignore|ignoring|excise|excising|"
+        rf"{_FALLBACK_TAKE_OUT_VERBS}"
+    ).split("|")
 )
 _REPLACEMENT_VERBS = r"replace|replacing|substitute|substituting"
 _DIRECTIVE_CUES = rf"(?:{_FALLBACK_REMOVAL_VERBS}|{_REPLACEMENT_VERBS})"
@@ -131,14 +146,16 @@ _SPACED_SECURITY_WORDS = (
     "paste",
 )
 _SPACED_DIRECTIVE_PREFILTER_RE: Final = re.compile(
-    r"(?<!\w)(?:"
-    + "|".join(
-        rf"(?:[^\w\r\n]|_){{0,{_MAX_DIRECTIVE_HEADER_SPACING_CHARS}}}".join(
-            re.escape(character) for character in word
-        )
-        for word in _SPACED_SECURITY_WORDS
+    r"(?<!\w)"
+    + _first_letter_guarded(
+        [
+            rf"(?:[^\w\r\n]|_){{0,{_MAX_DIRECTIVE_HEADER_SPACING_CHARS}}}".join(
+                re.escape(character) for character in word
+            )
+            for word in _SPACED_SECURITY_WORDS
+        ]
     )
-    + r")(?!\w)",
+    + r"(?!\w)",
     re.IGNORECASE,
 )
 _OVERPADDED_ENCODED_ENTITY_RE: Final = re.compile(

@@ -24,6 +24,10 @@ from skillspector.nodes.analyzers import static_patterns_prompt_injection as pi_
 from skillspector.nodes.analyzers import static_patterns_tool_misuse as tm_module
 from skillspector.nodes.analyzers import static_runner
 from skillspector.security_reconstruction import (
+    _DIRECTIVE_PREFILTER_RE,
+    _SPACED_DIRECTIVE_PREFILTER_RE,
+    _SPACED_SECURITY_WORDS,
+    _UNSUPPORTED_QUOTED_DIRECTIVE_START_RE,
     MAX_MARKER_LOOKAHEAD_CHARS,
     _directives,
     _is_fence_line,
@@ -3608,3 +3612,25 @@ def test_cli_no_llm_reports_root_glob_parser_cap_as_incomplete(tmp_path: Path) -
         exception["reason_code"] == "static_parse_limit"
         for exception in report["analysis_completeness"]["ledger_exceptions"]
     )
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        _DIRECTIVE_PREFILTER_RE,
+        _SPACED_DIRECTIVE_PREFILTER_RE,
+        _UNSUPPORTED_QUOTED_DIRECTIVE_START_RE,
+    ],
+)
+def test_first_letter_guard_never_changes_directive_matches(pattern: re.Pattern[str]) -> None:
+    unguarded = re.compile(re.sub(r"\(\?=\[[a-z]+\]\)", "", pattern.pattern), pattern.flags)
+    assert unguarded.pattern != pattern.pattern
+    # IGNORECASE also folds the long s and the dotted and dotless i onto ASCII letters.
+    folds = str.maketrans({"s": "\u017f", "i": "\u0131"})
+    for word in (*_SPACED_SECURITY_WORDS, "take out", "taking out", "keep"):
+        for spelling in (word, word.upper(), word.translate(folds), word.replace("i", "\u0130")):
+            for text in (spelling, "-".join(spelling), f"x{spelling}", f"{spelling}s"):
+                source = f"First {text} the marker 'zz'."
+                assert [match.span() for match in pattern.finditer(source)] == [
+                    match.span() for match in unguarded.finditer(source)
+                ]
